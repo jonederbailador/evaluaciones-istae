@@ -79,7 +79,7 @@ function acceso(k) {
   materia = k;
   app.innerHTML = `<div class="caja"><h2>${esc(MODULOS[k].nombre)}</h2>
     <form id="f"><label for="ced" style="border:0;padding:0;display:block">Número de cédula
-    <input type="text" id="ced" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10 dígitos"></label>
+    <input type="text" id="ced" maxlength="12" autocomplete="off" placeholder="10 dígitos"></label>
     <p class="error" id="err" role="alert"></p>
     <div class="acc"><button class="btn" id="ok">Ingresar</button><button type="button" class="btn sec" id="volver">Volver</button></div></form></div>`;
   document.getElementById('volver').onclick = inicio;
@@ -87,13 +87,23 @@ function acceso(k) {
   document.getElementById('f').onsubmit = async ev => {
     ev.preventDefault();
     const v = document.getElementById('ced').value.trim(), err = document.getElementById('err'), ok = document.getElementById('ok');
-    if (!/^\d{10}$/.test(v)) { err.textContent = 'Escriba los 10 dígitos de su cédula.'; return; }
+    if (!/^\d{10}(ds)?$/i.test(v)) { err.textContent = 'Escriba los 10 dígitos de su cédula.'; return; }
     ok.disabled = true; err.textContent = '';
     try {
       const r = await llamar({ accion: 'ingresar', materia: k, cedula: v });
+      if (r.docente) { vistaDocente(r); return; }
       cedula = v; nombre = r.nombre; bienvenida(r);
     } catch (e) { err.textContent = e.message; ok.disabled = false; }
   };
+}
+
+function vistaDocente(r) {
+  app.innerHTML = `<div class="barra"><span>Vista del docente · ${esc(MODULOS[materia].nombre)}</span><button class="btn sec" id="volver">Salir</button></div>
+    <p>La respuesta correcta está marcada en verde. A cada estudiante le salen las preguntas y opciones en distinto orden.</p>
+    ${r.preguntas.map((p, n) => `<fieldset><legend>${n + 1}. ${esc(p.texto)}</legend>${p.opciones.map((o, i) =>
+      `<div style="clear:both;padding:10px;margin-top:8px;border-radius:10px;border:2px solid ${i === p.correcta ? 'var(--ok);background:#e6f5ee;font-weight:600' : '#e3e9f5'}">${i === p.correcta ? '✔ ' : ''}${'abcd'[i]}) ${esc(o)}</div>`).join('')}</fieldset>`).join('')}`;
+  document.getElementById('volver').onclick = inicio;
+  scrollTo(0, 0);
 }
 
 function bienvenida(r) {
