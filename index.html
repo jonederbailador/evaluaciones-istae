@@ -29,6 +29,16 @@ label{display:flex;gap:10px;align-items:flex-start;padding:10px;border:2px solid
 label:has(input:checked){border-color:var(--azul2);background:#eaf1fd}
 .nota{font-size:64px;font-weight:800;color:var(--ok);line-height:1}
 footer{text-align:center;color:var(--mu);font-size:13px;padding:24px 16px}
+.aviso{border:3px solid var(--rojo);background:#fff1f2;border-radius:12px;padding:12px 16px;margin:14px 0}
+.aviso h3{margin:0 0 6px;color:var(--rojo)}
+body.examinando{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.marca{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden;opacity:.11;display:flex;flex-wrap:wrap;gap:60px 40px;align-content:space-around;justify-content:space-around;font-weight:800;font-size:14px;color:var(--azul)}
+.marca span{transform:rotate(-28deg);white-space:nowrap}
+.bloqueo{position:fixed;inset:0;z-index:10;background:#7a0d1f;color:#fff;overflow:auto;padding:32px 20px;text-align:center}
+.bloqueo h2{font-size:28px;margin:0 0 12px}.bloqueo p{max-width:560px;margin:12px auto}
+.fila{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #d5dded;border-radius:12px;padding:12px 16px;margin-top:10px}
+.fila.mal{border:3px solid var(--rojo)}
+@media print{body{display:none}}
 </style>
 </head>
 <body>
@@ -91,18 +101,19 @@ function acceso(k) {
     ok.disabled = true; err.textContent = '';
     try {
       const r = await llamar({ accion: 'ingresar', materia: k, cedula: v });
-      if (r.docente) { vistaDocente(r); return; }
+      if (r.docente) { vistaDocente(r, v); return; }
       cedula = v; nombre = r.nombre; bienvenida(r);
     } catch (e) { err.textContent = e.message; ok.disabled = false; }
   };
 }
 
-function vistaDocente(r) {
-  app.innerHTML = `<div class="barra"><span>Vista del docente · ${esc(MODULOS[materia].nombre)}</span><button class="btn sec" id="volver">Salir</button></div>
+function vistaDocente(r, cedDocente) {
+  app.innerHTML = `<div class="barra"><span>Vista del docente · ${esc(MODULOS[materia].nombre)}</span><span class="acc"><button class="btn" id="panel">Panel de control</button><button class="btn sec" id="volver">Salir</button></span></div>
     <p>La respuesta correcta está marcada en verde. A cada estudiante le salen las preguntas y opciones en distinto orden.</p>
     ${r.preguntas.map((p, n) => `<fieldset><legend>${n + 1}. ${esc(p.texto)}</legend>${p.opciones.map((o, i) =>
       `<div style="clear:both;padding:10px;margin-top:8px;border-radius:10px;border:2px solid ${i === p.correcta ? 'var(--ok);background:#e6f5ee;font-weight:600' : '#e3e9f5'}">${i === p.correcta ? '✔ ' : ''}${'abcd'[i]}) ${esc(o)}</div>`).join('')}</fieldset>`).join('')}`;
   document.getElementById('volver').onclick = inicio;
+  document.getElementById('panel').onclick = () => pedirPin(cedDocente);
   scrollTo(0, 0);
 }
 
@@ -111,6 +122,12 @@ function bienvenida(r) {
   if (r.rendida) cuerpo = `<p>Ya rindió esta evaluación.</p><div class="nota">${nota10(r.nota)}</div><p>sobre 10</p>`;
   else if (!r.activa) cuerpo = '<p>La evaluación todavía no está habilitada. Consulte al docente.</p>';
   else cuerpo = `<ul><li>10 preguntas teóricas, cada una vale 1 punto.</li><li>Tiene ${r.minutos} minutos.</li><li>Solo puede entregar <b>una vez</b>.</li></ul>
+    <div class="aviso" role="alert"><h3>⚠ AVISO IMPORTANTE</h3>
+    <p>Una vez que empiece <b>NO PUEDE SALIR</b> de esta pantalla hasta entregar. Su examen <b>SE BLOQUEA</b> si:</p>
+    <ul><li>sale de la página o abre otra aplicación (Google, WhatsApp, una IA, etc.);</li><li>copia o pega;</li><li>intenta hacer capturas o imprimir.</li></ul>
+    <p>La primera vez es una advertencia; la segunda se cierra el programa. <b>Cada intento se reporta al docente</b> y solo el docente puede desbloquearlo.</p>
+    <p>Antes de empezar active «No molestar» para que no le interrumpan llamadas ni mensajes. Su nombre y cédula aparecen sobre las preguntas.</p></div>
+    <label><input type="checkbox" id="acepto"><span>He leído el aviso y lo acepto</span></label>
     ${r.iniciada ? '<p><b>Tiene una evaluación empezada: continuará con el tiempo que le queda.</b></p>' : ''}
     ${r.pideClave ? '<label for="cl" style="border:0;padding:0;display:block">Clave que dicta el docente<input type="password" id="cl" autocomplete="off"></label>' : ''}`;
   const puede = !r.rendida && r.activa;
@@ -119,13 +136,18 @@ function bienvenida(r) {
     <div class="acc">${puede ? `<button class="btn" id="go">${r.iniciada ? 'Continuar' : 'Empezar'}</button>` : ''}<button class="btn sec" id="volver">Salir</button></div></div>`;
   document.getElementById('volver').onclick = inicio;
   if (puede) document.getElementById('go').onclick = async ev => {
-    const boton = ev.target; boton.disabled = true;
+    const boton = ev.target;
+    if (!document.getElementById('acepto').checked) { document.getElementById('err').textContent = 'Marque que leyó y acepta el aviso.'; return; }
+    boton.disabled = true;
     const cl = document.getElementById('cl');
     try {
       const d = await llamar({ accion: 'iniciar', materia, cedula, clave: cl ? cl.value : '' });
       sesion = d.sesion; preguntas = d.preguntas; fin = Date.now() + d.segundos * 1000;
-      try { respuestas = JSON.parse(localStorage.getItem(clave())) || {}; } catch (e) { respuestas = {}; }
+      let local = {};
+      try { local = JSON.parse(localStorage.getItem(clave())) || {}; } catch (e) {}
+      respuestas = Object.assign({}, d.respuestas, local);
       examen();
+      reanudarBloqueo(d);
     } catch (e) { document.getElementById('err').textContent = e.message; boton.disabled = false; }
   };
 }
@@ -159,7 +181,10 @@ function examen() {
     document.getElementById('t').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
     if (s === 0) entregar();
   };
-  contar(); clearInterval(reloj); reloj = setInterval(tic, 1000); tic();
+  contar();
+  arrancarReloj = () => { clearInterval(reloj); reloj = setInterval(tic, 1000); tic(); };
+  arrancarReloj();
+  vigilar(true);
   scrollTo(0, 0);
 }
 
@@ -172,6 +197,7 @@ async function entregar() {
   try {
     const r = await llamar({ accion: 'entregar', materia, cedula, sesion, respuestas });
     try { localStorage.removeItem(clave()); } catch (x) {}
+    vigilar(false);
     app.innerHTML = `<div class="caja" style="text-align:center"><h2>${esc(nombre)}</h2><p>Evaluación entregada · ${esc(MODULOS[materia].nombre)}</p>
       <div class="nota">${nota10(r.nota)}</div><p>sobre 10 · ${r.aciertos} de ${preguntas.length} correctas</p><button class="btn" id="volver">Salir</button></div>`;
     document.getElementById('volver').onclick = inicio;
@@ -181,6 +207,152 @@ async function entregar() {
     boton.disabled = false; boton.textContent = 'Reintentar';
   }
   enviando = false;
+}
+
+/* ---------- Control de copia ---------- */
+let enExamen = false, bloqueado = false, faltas = 0, espera, arrancarReloj;
+const marcaBloqueo = () => 'bloq-' + sesion;
+const esDemo = () => String(sesion).startsWith('demo-');
+const leerMarca = () => { try { return JSON.parse(localStorage.getItem(marcaBloqueo())); } catch (e) { return null; } };
+const guardarMarca = m => { try { m ? localStorage.setItem(marcaBloqueo(), JSON.stringify(m)) : localStorage.removeItem(marcaBloqueo()); } catch (e) {} };
+
+function vigilar(activar) {
+  enExamen = activar;
+  document.body.classList.toggle('examinando', activar);
+  document.querySelectorAll('.marca,.bloqueo').forEach(x => x.remove());
+  clearInterval(espera); bloqueado = false; app.style.display = '';
+  if (!activar) { faltas = 0; return; }
+  const m = document.createElement('div');
+  m.className = 'marca'; m.setAttribute('aria-hidden', 'true');
+  m.innerHTML = `<span>${esc(nombre)} · ${esc(cedula)}</span>`.repeat(18);
+  document.body.appendChild(m);
+}
+
+function pantallaBloqueo() {
+  app.style.display = 'none';
+  let d = document.querySelector('.bloqueo');
+  if (!d) { d = document.createElement('div'); d.className = 'bloqueo'; d.setAttribute('role', 'alertdialog'); document.body.appendChild(d); }
+  const segunda = faltas >= 2;
+  d.innerHTML = `<h2>🔒 ${segunda ? 'PROGRAMA CERRADO' : 'EXAMEN BLOQUEADO'}</h2>
+    <p><b>Se le bloquea porque está intentando copiar.</b></p>
+    <p>${segunda ? 'Es la segunda vez (o más). Ha sido reportado al docente.' : 'PRIMERA ADVERTENCIA. Este intento se informa al docente. Si lo vuelve a hacer, se cerrará el programa.'}</p>
+    <p>${esc(nombre)} · ${esc(cedula)}</p>
+    <p id="estadoBloqueo">${esDemo() ? 'En el examen real solo el docente puede desbloquear.' : 'Llame al docente. Cuando lo desbloquee, continuará donde se quedó.'}</p>
+    ${esDemo() ? '<button class="btn" id="seguirDemo">Continuar (solo demostración)</button>' : ''}`;
+  if (esDemo()) document.getElementById('seguirDemo').onclick = () => desbloqueado();
+}
+
+function desbloqueado(segundos) {
+  clearInterval(espera);
+  guardarMarca(null);
+  bloqueado = false;
+  document.querySelectorAll('.bloqueo').forEach(x => x.remove());
+  app.style.display = '';
+  if (segundos !== undefined) fin = Date.now() + segundos * 1000;
+  arrancarReloj();
+}
+
+// Pregunta al servidor cada pocos segundos; si el aviso no llegó (sin internet), lo reenvía.
+async function revisar() {
+  const m = leerMarca();
+  if (!m || esDemo()) return;
+  try {
+    if (!m.enviado) {
+      // keepalive: el aviso sale aunque el estudiante cierre la página.
+      const res = await fetch(API, { method: 'POST', keepalive: true, body: JSON.stringify({ accion: 'alerta', materia, cedula, sesion, tipo: m.tipo, respuestas }) });
+      const r = await res.json();
+      if (!r.ok) return;
+      guardarMarca({ tipo: m.tipo, enviado: true });
+      faltas = r.faltas; if (bloqueado) pantallaBloqueo();
+    } else {
+      const r = await llamar({ accion: 'estado', materia, cedula, sesion });
+      if (!r.bloqueado && bloqueado) desbloqueado(r.segundos);
+    }
+  } catch (e) {}
+}
+
+function detener() {
+  bloqueado = true;
+  clearInterval(reloj); clearInterval(espera);
+  pantallaBloqueo();
+  if (!esDemo()) espera = setInterval(revisar, 5000);
+}
+
+function bloquear(tipo) {
+  if (!enExamen || bloqueado) return;
+  faltas++;
+  guardarMarca({ tipo, enviado: false });
+  detener();
+  revisar();
+}
+
+// Al volver a entrar con el examen empezado.
+function reanudarBloqueo(d) {
+  faltas = d.faltas || 0;
+  const m = leerMarca();
+  if (d.bloqueado) { guardarMarca({ tipo: 'salio', enviado: true }); detener(); }
+  else if (m && !m.enviado && !esDemo()) { faltas++; detener(); revisar(); }
+  else guardarMarca(null);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) bloquear('salio'); });
+addEventListener('pagehide', () => bloquear('salio'));
+addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) bloquear('salio'); }, 800));
+['copy', 'cut', 'paste'].forEach(ev => document.addEventListener(ev, e => {
+  if (!enExamen) return;
+  e.preventDefault(); bloquear(ev === 'paste' ? 'pegar' : 'copiar');
+}));
+['contextmenu', 'selectstart', 'dragstart'].forEach(ev => document.addEventListener(ev, e => { if (enExamen) e.preventDefault(); }));
+const teclaProhibida = e => { if (e.key === 'PrintScreen' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) { e.preventDefault(); bloquear('captura'); } };
+document.addEventListener('keydown', teclaProhibida);
+document.addEventListener('keyup', e => { if (e.key === 'PrintScreen') bloquear('captura'); });
+addEventListener('beforeprint', () => bloquear('captura'));
+
+/* ---------- Panel del docente ---------- */
+function pedirPin(cedDocente) {
+  app.innerHTML = `<div class="caja"><h2>Panel de control</h2><form id="f"><label for="pin" style="border:0;padding:0;display:block">PIN del docente
+    <input type="password" id="pin" inputmode="numeric" autocomplete="off"></label><p class="error" id="err" role="alert"></p>
+    <div class="acc"><button class="btn">Entrar</button><button type="button" class="btn sec" id="volver">Salir</button></div></form></div>`;
+  document.getElementById('volver').onclick = inicio;
+  document.getElementById('f').onsubmit = async ev => {
+    ev.preventDefault();
+    const pin = document.getElementById('pin').value.trim();
+    try {
+      const r = await llamar({ accion: 'panel', materia, cedula: cedDocente, pin });
+      panelDocente(r, cedDocente, pin);
+      clearInterval(reloj);
+      reloj = setInterval(async () => {
+        try { panelDocente(await llamar({ accion: 'panel', materia, cedula: cedDocente, pin }), cedDocente, pin); } catch (e) {}
+      }, 10000);
+    } catch (e) { document.getElementById('err').textContent = e.message; }
+  };
+}
+
+function panelDocente(r, cedDocente, pin) {
+  const hora = t => new Date(t).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+  const lista = r.estudiantes.slice().sort((a, b) => b.bloqueado - a.bloqueado || b.faltas - a.faltas);
+  const porEstudiante = {};
+  r.reportes.forEach(x => (porEstudiante[x.nombre + ' · ' + x.materia] ||= []).push(x));
+  app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><button class="btn sec" id="volver">Salir</button></div>
+    <h3>Estudiantes que han empezado (${lista.length})</h3>
+    ${lista.map((e, i) => `<div class="fila ${e.bloqueado ? 'mal' : ''}"><span><b>${esc(e.nombre)}</b><br>${esc(e.materia)} · ${e.bloqueado ? '🔒 BLOQUEADO' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Rindiendo'} · intentos de copia: ${e.faltas}</span>
+      ${e.bloqueado ? `<button class="btn" data-i="${i}">Desbloquear</button>` : ''}</div>`).join('') || '<p>Nadie ha empezado todavía.</p>'}
+    <h3>Reporte de intentos de copia</h3>
+    ${Object.entries(porEstudiante).map(([n, v]) => `<div class="caja" style="margin-top:10px"><b>${esc(n)}</b> (${v.length})<ul>${v.map(x => `<li>${hora(x.fecha)} · vez ${x.vez}: ${esc(x.que)}</li>`).join('')}</ul></div>`).join('') || '<p>Sin reportes.</p>'}
+    <p class="error" id="err" role="alert"></p>
+    ${r.reportes.length ? '<button class="btn" id="bajar">Descargar reporte</button>' : ''}`;
+  document.getElementById('volver').onclick = inicio;
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+    const e = lista[b.dataset.i]; b.disabled = true;
+    try { panelDocente(await llamar({ accion: 'desbloquear', materia: e.materia, cedula: cedDocente, pin, estudiante: e.cedula }), cedDocente, pin); }
+    catch (x) { document.getElementById('err').textContent = x.message; b.disabled = false; }
+  });
+  if (r.reportes.length) document.getElementById('bajar').onclick = () => {
+    const celda = s => '"' + String(s).replace(/"/g, '""') + '"';
+    const csv = '\ufeff' + [['Fecha', 'Materia', 'Estudiante', 'Qué hizo', 'Vez'], ...r.reportes.map(x => [new Date(x.fecha).toLocaleString('es-EC'), x.materia, x.nombre, x.que, x.vez])].map(f => f.map(celda).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'reporte_intentos_de_copia.csv'; a.click();
+  };
 }
 
 inicio();
