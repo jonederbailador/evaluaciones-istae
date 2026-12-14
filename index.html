@@ -122,13 +122,13 @@ function vistaDocente(r, cedDocente) {
 
 function bienvenida(r) {
   let cuerpo;
-  if (r.rendida) cuerpo = `<p>Ya rindió esta evaluación.</p><div class="nota">${nota10(r.nota)}</div><p>sobre 10</p>`;
+  if (r.rendida) cuerpo = `<p>${r.anulado ? '<b>Su examen se cerró por intentar copiar. Tiene 1 punto por asistencia.</b>' : 'Ya rindió esta evaluación.'}</p><div class="nota">${nota10(r.nota)}</div><p>sobre 10</p>`;
   else if (!r.activa) cuerpo = '<p>La evaluación todavía no está habilitada. Consulte al docente.</p>';
   else cuerpo = `<ul><li>10 preguntas teóricas, cada una vale 1 punto.</li><li>Tiene ${r.minutos} minutos.</li><li>Solo puede entregar <b>una vez</b>.</li></ul>
     <div class="aviso" role="alert"><h3>⚠ AVISO IMPORTANTE</h3>
     <p>Una vez que empiece <b>NO PUEDE SALIR</b> de esta pantalla hasta entregar. Su examen <b>SE BLOQUEA</b> si:</p>
     <ul><li>sale de la página o abre otra aplicación (Google, WhatsApp, una IA, etc.);</li><li>copia o pega;</li><li>intenta hacer capturas o imprimir.</li></ul>
-    <p>La primera vez es una advertencia; la segunda se cierra el programa. <b>Cada intento se reporta al docente</b> y solo el docente puede desbloquearlo.</p>
+    <p>La primera vez es una advertencia; la segunda se cierra el examen y queda con <b>1 punto por asistencia</b>. <b>Cada intento se reporta al docente</b> y solo el docente puede desbloquearlo.</p>
     <p>Antes de empezar active «No molestar» para que no le interrumpan llamadas ni mensajes. Su nombre y cédula aparecen sobre las preguntas.</p></div>
     <label><input type="checkbox" id="acepto"><span>He leído el aviso y lo acepto</span></label>
     ${r.iniciada ? '<p><b>Tiene una evaluación empezada: continuará con el tiempo que le queda.</b></p>' : ''}
@@ -239,10 +239,10 @@ function pantallaBloqueo() {
     <p><b>Se le bloquea porque está intentando copiar.</b></p>
     <p>${segunda ? 'Es la segunda vez (o más). Ha sido reportado al docente.' : 'PRIMERA ADVERTENCIA. Este intento se informa al docente. Si lo vuelve a hacer, se cerrará el programa.'}</p>
     <p>${esc(nombre)} · ${esc(cedula)}</p>
-    <p>Entregue el teléfono al docente. Solo con su PIN puede continuar donde se quedó.</p>
+    <p>${segunda ? 'Entregue el teléfono al docente. Con su PIN el examen se cerrará definitivamente y tendrá <b>1 punto por asistencia</b>.' : 'Entregue el teléfono al docente. Solo con su PIN puede continuar donde se quedó.'}</p>
     <form id="fpin"><label for="pinAqui" style="border:0;padding:0;display:block">PIN del docente</label>
     <input type="text" id="pinAqui" inputmode="numeric" autocomplete="off">
-    <p id="errPin" role="alert"></p><button class="btn">Desbloquear</button></form>`;
+    <p id="errPin" role="alert"></p><button class="btn">${segunda ? 'Cerrar examen' : 'Desbloquear'}</button></form>`;
   document.getElementById('fpin').onsubmit = async ev => {
     ev.preventDefault();
     const campo = document.getElementById('pinAqui'), aviso = document.getElementById('errPin');
@@ -253,7 +253,8 @@ function pantallaBloqueo() {
       const marca = leerMarca();
       if (marca && !marca.enviado) throw new Error('No hay conexión. Intente de nuevo.');
       const r = await llamar({ accion: 'pin', materia, cedula, sesion, pin: campo.value.trim() });
-      if (!r.bloqueado) desbloqueado(r.segundos);
+      if (r.cerrado) examenAnulado(r.nota);
+      else if (!r.bloqueado) desbloqueado(r.segundos);
     } catch (e) { const a = document.getElementById('errPin'); if (a) a.textContent = e.message; }
   };
 }
@@ -266,6 +267,19 @@ function desbloqueado(segundos) {
   app.style.display = '';
   if (segundos !== undefined) fin = Date.now() + segundos * 1000;
   arrancarReloj();
+}
+
+function examenAnulado(nota) {
+  if (!enExamen) return;
+  guardarMarca(null);
+  try { localStorage.removeItem(clave()); } catch (e) {}
+  clearInterval(reloj);
+  vigilar(false);
+  app.innerHTML = `<div class="caja" style="text-align:center"><h2>🔒 Examen cerrado</h2><p>${esc(nombre)} · ${esc(MODULOS[materia].nombre)}</p>
+    <p><b>Su examen se cerró por intentar copiar.</b></p><div class="nota">${nota10(nota)}</div>
+    <p><b>Tiene 1 punto por asistencia.</b></p><button class="btn" id="volver">Salir</button></div>`;
+  document.getElementById('volver').onclick = inicio;
+  scrollTo(0, 0);
 }
 
 // Pregunta al servidor cada pocos segundos; si el aviso no llegó (sin internet), lo reenvía.
@@ -282,7 +296,8 @@ async function revisar() {
       if (r.faltas !== faltas) { faltas = r.faltas; if (bloqueado) pantallaBloqueo(); }
     } else {
       const r = await llamar({ accion: 'estado', materia, cedula, sesion });
-      if (!r.bloqueado && bloqueado) desbloqueado(r.segundos);
+      if (r.cerrado) examenAnulado(r.nota);
+      else if (!r.bloqueado && bloqueado) desbloqueado(r.segundos);
     }
   } catch (e) {}
 }
@@ -358,8 +373,8 @@ function panelDocente(r, cedDocente, pin) {
     <h2 style="margin-bottom:0">${esc(asignatura.nombre)}</h2><p style="margin-top:4px;color:var(--mu)">${esc(asignatura.curso)}</p>
     ${otras.length ? `<div class="aviso">Hay estudiantes bloqueados en: <b>${esc(otras.join(", "))}</b>. Entre a esa asignatura para desbloquearlos.</div>` : ""}
     <h3>Estudiantes que han empezado (${lista.length})</h3>
-    ${lista.map((e, i) => `<div class="fila ${e.bloqueado ? 'mal' : ''}"><span><b>${esc(e.nombre)}</b><br>${e.bloqueado ? '🔒 BLOQUEADO' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Rindiendo'} · intentos de copia: ${e.faltas}</span>
-      ${e.bloqueado ? `<button class="btn" data-i="${i}">Desbloquear</button>` : ''}</div>`).join('') || '<p>Nadie ha empezado todavía.</p>'}
+    ${lista.map((e, i) => `<div class="fila ${e.bloqueado ? 'mal' : ''}"><span><b>${esc(e.nombre)}</b><br>${e.bloqueado ? '🔒 BLOQUEADO' : e.anulado ? 'ANULADO POR COPIA: ' + nota10(e.nota) : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Rindiendo'} · intentos de copia: ${e.faltas}</span>
+      ${e.bloqueado ? `<button class="btn" data-i="${i}">${e.faltas >= 2 ? 'Cerrar examen (1 punto)' : 'Desbloquear'}</button>` : ''}</div>`).join('') || '<p>Nadie ha empezado todavía.</p>'}
     <h3>Reporte de intentos de copia</h3>
     ${Object.entries(porEstudiante).map(([n, v]) => `<div class="caja" style="margin-top:10px"><b>${esc(n)}</b> (${v.length})<ul>${v.map(x => `<li>${hora(x.fecha)} · vez ${x.vez}: ${esc(x.que)}</li>`).join('')}</ul></div>`).join('') || '<p>Sin reportes.</p>'}
     <p class="error" id="err" role="alert"></p>
