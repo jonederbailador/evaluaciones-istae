@@ -118,7 +118,7 @@ function vistaDocente(r, cedDocente) {
   clearInterval(reloj);
   viendoPreguntas = true;
   app.innerHTML = `<div class="barra"><span>Vista del docente · ${esc(MODULOS[materia].nombre)}</span><span class="acc"><button class="btn" id="panel">Panel de control</button><button class="btn sec" id="volver">Salir</button></span></div>
-    <p>La respuesta correcta está marcada en verde. A cada estudiante le salen las preguntas y opciones en distinto orden.</p>
+    <p>Banco de ${r.preguntas.length} preguntas; la correcta está en verde. A cada estudiante se le sortean 10, en distinto orden y con las opciones mezcladas.</p>
     ${r.preguntas.map((p, n) => `<fieldset><legend>${n + 1}. ${esc(p.texto)}</legend>${p.opciones.map((o, i) =>
       `<div style="clear:both;padding:10px;margin-top:8px;border-radius:10px;border:2px solid ${i === p.correcta ? 'var(--ok);background:#e6f5ee;font-weight:600' : '#e3e9f5'}">${i === p.correcta ? '✔ ' : ''}${'abcd'[i]}) ${esc(o)}</div>`).join('')}</fieldset>`).join('')}`;
   document.getElementById('volver').onclick = inicio;
