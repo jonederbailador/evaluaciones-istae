@@ -31,6 +31,9 @@ label:has(input:checked){border-color:var(--azul2);background:#eaf1fd}
 footer{text-align:center;color:var(--mu);font-size:13px;padding:24px 16px}
 .aviso{border:3px solid var(--rojo);background:#fff1f2;border-radius:12px;padding:12px 16px;margin:14px 0}
 .aviso h3{margin:0 0 6px;color:var(--rojo)}
+.cuadro{background:#fff;border-radius:12px;padding:12px 14px;margin:14px 0;border-top:6px solid #c77700;overflow-x:auto}
+.cuadro.rojo{border-top-color:var(--rojo)}.cuadro h3{margin:0 0 8px}
+.cuadro table{width:100%;border-collapse:collapse;font-size:14px}.cuadro th,.cuadro td{border:1px solid #d5dbe8;padding:6px 8px;text-align:left;vertical-align:top}.cuadro th{background:var(--fondo)}
 body.examinando{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .marca{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden;opacity:.11;display:flex;flex-wrap:wrap;gap:60px 40px;align-content:space-around;justify-content:space-around;font-weight:800;font-size:14px;color:var(--azul)}
 .marca span{transform:rotate(-28deg);white-space:nowrap}
@@ -369,9 +372,17 @@ function panelDocente(r, cedDocente, pin) {
   const otras = [...new Set(r.estudiantes.filter(e => e.bloqueado && e.materia !== materia).map(e => MODULOS[e.materia].nombre))];
   const porEstudiante = {};
   reportes.forEach(x => (porEstudiante[x.nombre] ||= []).push(x));
+  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+  const primera = lista.filter(e => e.faltas === 1).sort(porNombre);
+  const segunda = lista.filter(e => e.faltas >= 2).sort(porNombre);
+  const cuadro = (titulo, clase, alumnos, estado) => `<div class="cuadro ${clase}"><h3>${titulo} (${alumnos.length})</h3>${alumnos.length
+    ? `<table><tr><th>N.º</th><th>Cédula</th><th>Nombres</th><th>Estado</th></tr>${alumnos.map((e, n) => `<tr><td>${n + 1}</td><td>${esc(e.cedula)}</td><td>${esc(e.nombre)}</td><td>${estado(e)}</td></tr>`).join('')}</table>`
+    : '<p style="margin:0">Ninguno.</p>'}</div>`;
   app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><button class="btn sec" id="volver">Salir</button></div>
     <h2 style="margin-bottom:0">${esc(asignatura.nombre)}</h2><p style="margin-top:4px;color:var(--mu)">${esc(asignatura.curso)}</p>
     ${otras.length ? `<div class="aviso">Hay estudiantes bloqueados en: <b>${esc(otras.join(", "))}</b>. Entre a esa asignatura para desbloquearlos.</div>` : ""}
+    ${cuadro('Primera vez: advertencia', '', primera, e => e.bloqueado ? 'Bloqueado, espera su PIN' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Continúa rindiendo')}
+    ${cuadro('Segunda vez: programa cerrado', 'rojo', segunda, e => e.anulado ? 'Cerrado con ' + nota10(e.nota) : 'Cerrado, falta su PIN')}
     <h3>Estudiantes que han empezado (${lista.length})</h3>
     ${lista.map((e, i) => `<div class="fila ${e.bloqueado ? 'mal' : ''}"><span><b>${esc(e.nombre)}</b><br>${e.bloqueado ? '🔒 BLOQUEADO' : e.anulado ? 'ANULADO POR COPIA: ' + nota10(e.nota) : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Rindiendo'} · intentos de copia: ${e.faltas}</span>
       ${e.bloqueado ? `<button class="btn" data-i="${i}">${e.faltas >= 2 ? 'Cerrar examen (1 punto)' : 'Desbloquear'}</button>` : ''}</div>`).join('') || '<p>Nadie ha empezado todavía.</p>'}
@@ -387,7 +398,7 @@ function panelDocente(r, cedDocente, pin) {
   });
   if (reportes.length) document.getElementById('bajar').onclick = () => {
     const celda = s => '"' + String(s).replace(/"/g, '""') + '"';
-    const csv = '\ufeff' + [['Fecha', 'Materia', 'Estudiante', 'Qué hizo', 'Vez'], ...reportes.map(x => [new Date(x.fecha).toLocaleString('es-EC'), asignatura.nombre, x.nombre, x.que, x.vez])].map(f => f.map(celda).join(';')).join('\r\n');
+    const csv = '\ufeff' + [['Fecha', 'Materia', 'Cédula', 'Estudiante', 'Qué hizo', 'Vez'], ...reportes.map(x => [new Date(x.fecha).toLocaleString('es-EC'), asignatura.nombre, (lista.find(e => e.nombre === x.nombre) || {}).cedula || '', x.nombre, x.que, x.vez])].map(f => f.map(celda).join(';')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'reporte_intentos_de_copia_' + materia + '.csv'; a.click();
   };
