@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evaluaciones Primer Parcial · ISTAE</title>
+<style>
+:root{--azul:#0b2a5b;--azul2:#1d5fbf;--rojo:#c8102e;--fondo:#eef2f8;--tx:#15213a;--mu:#5b6782;--ok:#157a4c}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:var(--fondo);color:var(--tx);line-height:1.5}
+header{background:var(--azul);color:#fff;padding:22px 16px;text-align:center;border-bottom:5px solid var(--rojo)}
+header h1{margin:0;font-size:clamp(20px,5vw,30px)}header p{margin:4px 0 0;opacity:.85}
+main{max-width:820px;margin:24px auto;padding:0 16px}
+.modulos{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.mod,.caja{background:#fff;border:1px solid #d5dded;border-radius:14px;padding:20px}
+.mod{font:inherit;color:inherit;text-align:left;cursor:pointer;border-top:6px solid var(--azul2)}
+.mod:hover{box-shadow:0 8px 24px #0b2a5b22}
+.mod b{display:block;font-size:19px;margin-bottom:6px}.mod span{color:var(--mu);font-size:14px}
+input[type=text],input[type=password]{width:100%;font:inherit;font-size:20px;padding:12px;border:2px solid #b9c5dd;border-radius:10px;margin:6px 0 14px}
+.btn{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 22px;background:var(--azul2);color:#fff;cursor:pointer}
+.btn.sec{background:#e3e9f5;color:var(--azul)}.btn:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+.acc{display:flex;gap:10px;flex-wrap:wrap}
+.error{color:var(--rojo);font-weight:600;min-height:24px}
+.barra{position:sticky;top:0;background:#fff;border:1px solid #d5dded;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:700;z-index:2;font-variant-numeric:tabular-nums}
+fieldset{background:#fff;border:1px solid #d5dded;border-radius:14px;padding:16px;margin:16px 0;min-width:0}
+legend{font-weight:700;float:left;width:100%;margin-bottom:10px;padding:0}
+label{display:flex;gap:10px;align-items:flex-start;padding:10px;border:2px solid #e3e9f5;border-radius:10px;margin-top:8px;cursor:pointer;clear:both}
+label:has(input:checked){border-color:var(--azul2);background:#eaf1fd}
+.nota{font-size:64px;font-weight:800;color:var(--ok);line-height:1}
+footer{text-align:center;color:var(--mu);font-size:13px;padding:24px 16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Instituto Superior Tecnológico Alberto Enríquez</h1>
+  <p>Evaluaciones del primer parcial · IIPA26</p>
+</header>
+<main id="app"></main>
+<footer>Docente: MSc. Jonathan Arana Ponce</footer>
+
+<script src="config.js?v=1"></script>
+<script>
+const MODULOS = {
+  ADS: { nombre: 'Análisis y Diseño de Sistemas', curso: '1ro "A" · Desarrollo de Software' },
+  MDS: { nombre: 'Metodología de Desarrollo de Sistemas', curso: '2do "A" · Desarrollo de Software' },
+  OFI: { nombre: 'Ofimática', curso: '1ro "A" · Mecanización Agrícola' }
+};
+const app = document.getElementById('app');
+let materia, cedula, nombre, sesion, preguntas, respuestas, fin, reloj;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clave = () => 'eval-' + materia + '-' + sesion;
+const nota10 = n => Number(n).toFixed(2).replace('.', ',');
+
+async function llamar(datos) {
+  if (!API) throw new Error('El docente todavía no ha activado el sistema de evaluación.');
+  let r;
+  try {
+    // Sin cabeceras propias: Apps Script no responde a la consulta previa de CORS.
+    const res = await fetch(API, { method: 'POST', body: JSON.stringify(datos) });
+    r = await res.json();
+  } catch (e) {
+    throw new Error('No hay conexión con el servidor. Revise el internet e intente de nuevo.');
+  }
+  if (!r.ok) throw new Error(r.error);
+  return r;
+}
+
+function inicio() {
+  clearInterval(reloj);
+  materia = cedula = nombre = sesion = null;
+  app.innerHTML = '<h2>Elija su asignatura</h2><div class="modulos">' + Object.entries(MODULOS).map(([k, m]) =>
+    `<button class="mod" data-k="${k}"><b>${esc(m.nombre)}</b><span>${esc(m.curso)}<br>10 preguntas · una sola oportunidad</span></button>`).join('') + '</div>';
+  app.querySelectorAll('.mod').forEach(b => b.onclick = () => acceso(b.dataset.k));
+}
+
+function acceso(k) {
+  materia = k;
+  app.innerHTML = `<div class="caja"><h2>${esc(MODULOS[k].nombre)}</h2>
+    <form id="f"><label for="ced" style="border:0;padding:0;display:block">Número de cédula
+    <input type="text" id="ced" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10 dígitos"></label>
+    <p class="error" id="err" role="alert"></p>
+    <div class="acc"><button class="btn" id="ok">Ingresar</button><button type="button" class="btn sec" id="volver">Volver</button></div></form></div>`;
+  document.getElementById('volver').onclick = inicio;
+  document.getElementById('ced').focus();
+  document.getElementById('f').onsubmit = async ev => {
+    ev.preventDefault();
+    const v = document.getElementById('ced').value.trim(), err = document.getElementById('err'), ok = document.getElementById('ok');
+    if (!/^\d{10}$/.test(v)) { err.textContent = 'Escriba los 10 dígitos de su cédula.'; return; }
+    ok.disabled = true; err.textContent = '';
+    try {
+      const r = await llamar({ accion: 'ingresar', materia: k, cedula: v });
+      cedula = v; nombre = r.nombre; bienvenida(r);
+    } catch (e) { err.textContent = e.message; ok.disabled = false; }
+  };
+}
+
+function bienvenida(r) {
+  let cuerpo;
+  if (r.rendida) cuerpo = `<p>Ya rindió esta evaluación.</p><div class="nota">${nota10(r.nota)}</div><p>sobre 10</p>`;
+  else if (!r.activa) cuerpo = '<p>La evaluación todavía no está habilitada. Consulte al docente.</p>';
+  else cuerpo = `<ul><li>10 preguntas teóricas, cada una vale 1 punto.</li><li>Tiene ${r.minutos} minutos.</li><li>Solo puede entregar <b>una vez</b>.</li></ul>
+    ${r.iniciada ? '<p><b>Tiene una evaluación empezada: continuará con el tiempo que le queda.</b></p>' : ''}
+    ${r.pideClave ? '<label for="cl" style="border:0;padding:0;display:block">Clave que dicta el docente<input type="password" id="cl" autocomplete="off"></label>' : ''}`;
+  const puede = !r.rendida && r.activa;
+  app.innerHTML = `<div class="caja"><p>Bienvenido/a</p><h2>${esc(nombre)}</h2><p>${esc(MODULOS[materia].nombre)}</p>${cuerpo}
+    <p class="error" id="err" role="alert"></p>
+    <div class="acc">${puede ? `<button class="btn" id="go">${r.iniciada ? 'Continuar' : 'Empezar'}</button>` : ''}<button class="btn sec" id="volver">Salir</button></div></div>`;
+  document.getElementById('volver').onclick = inicio;
+  if (puede) document.getElementById('go').onclick = async ev => {
+    const boton = ev.target; boton.disabled = true;
+    const cl = document.getElementById('cl');
+    try {
+      const d = await llamar({ accion: 'iniciar', materia, cedula, clave: cl ? cl.value : '' });
+      sesion = d.sesion; preguntas = d.preguntas; fin = Date.now() + d.segundos * 1000;
+      try { respuestas = JSON.parse(localStorage.getItem(clave())) || {}; } catch (e) { respuestas = {}; }
+      examen();
+    } catch (e) { document.getElementById('err').textContent = e.message; boton.disabled = false; }
+  };
+}
+
+function examen() {
+  app.innerHTML = `<div class="barra"><span>${esc(nombre)}</span><span><span id="cont"></span> · <span id="t"></span></span></div>
+    <form id="f">${preguntas.map((p, n) => `<fieldset><legend>${n + 1}. ${esc(p.texto)}</legend>${p.opciones.map((o, i) =>
+      `<label><input type="radio" name="p${p.id}" value="${o.id}" ${respuestas[p.id] === o.id ? 'checked' : ''}><span>${'abcd'[i]}) ${esc(o.texto)}</span></label>`).join('')}</fieldset>`).join('')}
+    <p class="error" id="err" role="alert"></p><button class="btn" id="env">Entregar evaluación</button></form>`;
+  const form = document.getElementById('f');
+  const contar = () => document.getElementById('cont').textContent = Object.keys(respuestas).length + '/' + preguntas.length + ' respondidas';
+  form.onchange = e => {
+    respuestas[e.target.name.slice(1)] = Number(e.target.value);
+    try { localStorage.setItem(clave(), JSON.stringify(respuestas)); } catch (x) {}
+    contar();
+  };
+  let confirmado = false;
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const faltan = preguntas.length - Object.keys(respuestas).length;
+    if (!confirmado) {
+      confirmado = true;
+      document.getElementById('env').textContent = 'Confirmar entrega';
+      document.getElementById('err').textContent = (faltan ? `Le faltan ${faltan} preguntas. ` : '') + 'Después de entregar no podrá cambiar nada. Presione otra vez para confirmar.';
+      return;
+    }
+    entregar();
+  };
+  const tic = () => {
+    const s = Math.max(0, Math.round((fin - Date.now()) / 1000));
+    document.getElementById('t').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    if (s === 0) entregar();
+  };
+  contar(); clearInterval(reloj); reloj = setInterval(tic, 1000); tic();
+  scrollTo(0, 0);
+}
+
+let enviando = false;
+async function entregar() {
+  if (enviando) return;
+  enviando = true; clearInterval(reloj);
+  const boton = document.getElementById('env'), err = document.getElementById('err');
+  boton.disabled = true; err.textContent = 'Enviando…';
+  try {
+    const r = await llamar({ accion: 'entregar', materia, cedula, sesion, respuestas });
+    try { localStorage.removeItem(clave()); } catch (x) {}
+    app.innerHTML = `<div class="caja" style="text-align:center"><h2>${esc(nombre)}</h2><p>Evaluación entregada · ${esc(MODULOS[materia].nombre)}</p>
+      <div class="nota">${nota10(r.nota)}</div><p>sobre 10 · ${r.aciertos} de ${preguntas.length} correctas</p><button class="btn" id="volver">Salir</button></div>`;
+    document.getElementById('volver').onclick = inicio;
+    scrollTo(0, 0);
+  } catch (e) {
+    err.textContent = e.message + ' Sus respuestas siguen guardadas: presione Reintentar.';
+    boton.disabled = false; boton.textContent = 'Reintentar';
+  }
+  enviando = false;
+}
+
+inicio();
+</script>
+</body>
+</html>
