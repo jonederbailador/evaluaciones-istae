@@ -216,13 +216,14 @@ async function entregar() {
 }
 
 /* ---------- Control de copia ---------- */
-let enExamen = false, bloqueado = false, faltas = 0, espera, arrancarReloj;
+let enExamen = false, bloqueado = false, faltas = 0, desde = 0, espera, arrancarReloj;
 const marcaBloqueo = () => 'bloq-' + sesion;
 const leerMarca = () => { try { return JSON.parse(localStorage.getItem(marcaBloqueo())); } catch (e) { return null; } };
 const guardarMarca = m => { try { m ? localStorage.setItem(marcaBloqueo(), JSON.stringify(m)) : localStorage.removeItem(marcaBloqueo()); } catch (e) {} };
 
 function vigilar(activar) {
   enExamen = activar;
+  desde = Date.now();
   document.body.classList.toggle('examinando', activar);
   document.querySelectorAll('.marca,.bloqueo').forEach(x => x.remove());
   clearInterval(espera); bloqueado = false; app.style.display = '';
@@ -331,7 +332,7 @@ function reanudarBloqueo(d) {
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) bloquear('salio'); });
 addEventListener('pagehide', () => bloquear('salio'));
-addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) bloquear('salio'); }, 800));
+addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) bloquear('salio'); }, Math.max(800, desde + 5000 - Date.now())));
 ['copy', 'cut', 'paste'].forEach(ev => document.addEventListener(ev, e => {
   if (!enExamen) return;
   e.preventDefault(); bloquear(ev === 'paste' ? 'pegar' : 'copiar');
@@ -373,16 +374,28 @@ function panelDocente(r, cedDocente, pin) {
   const porEstudiante = {};
   reportes.forEach(x => (porEstudiante[x.nombre] ||= []).push(x));
   const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
-  const primera = lista.filter(e => e.faltas === 1).sort(porNombre);
-  const segunda = lista.filter(e => e.faltas >= 2).sort(porNombre);
+  const registro = {};
+  reportes.forEach(x => {
+    const a = registro[x.cedula] ||= { cedula: x.cedula, nombre: x.nombre, veces: 0 };
+    a.veces = Math.max(a.veces, x.vez);
+  });
+  lista.forEach(e => {
+    if (!e.faltas) return;
+    const a = registro[e.cedula] ||= { cedula: e.cedula, nombre: e.nombre, veces: 0 };
+    a.veces = Math.max(a.veces, e.faltas); a.ahora = e;
+  });
+  const primera = Object.values(registro).filter(a => a.veces === 1).sort(porNombre);
+  const segunda = Object.values(registro).filter(a => a.veces >= 2).sort(porNombre);
+  const conReportes = [...new Set(r.reportes.filter(x => x.materia !== materia).map(x => MODULOS[x.materia].nombre))];
   const cuadro = (titulo, clase, alumnos, estado) => `<div class="cuadro ${clase}"><h3>${titulo} (${alumnos.length})</h3>${alumnos.length
     ? `<table><tr><th>N.º</th><th>Cédula</th><th>Nombres</th><th>Estado</th></tr>${alumnos.map((e, n) => `<tr><td>${n + 1}</td><td>${esc(e.cedula)}</td><td>${esc(e.nombre)}</td><td>${estado(e)}</td></tr>`).join('')}</table>`
     : '<p style="margin:0">Ninguno.</p>'}</div>`;
   app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><button class="btn sec" id="volver">Salir</button></div>
     <h2 style="margin-bottom:0">${esc(asignatura.nombre)}</h2><p style="margin-top:4px;color:var(--mu)">${esc(asignatura.curso)}</p>
     ${otras.length ? `<div class="aviso">Hay estudiantes bloqueados en: <b>${esc(otras.join(", "))}</b>. Entre a esa asignatura para desbloquearlos.</div>` : ""}
-    ${cuadro('Primera vez: advertencia', '', primera, e => e.bloqueado ? 'Bloqueado, espera su PIN' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Continúa rindiendo')}
-    ${cuadro('Segunda vez: programa cerrado', 'rojo', segunda, e => e.anulado ? 'Cerrado con ' + nota10(e.nota) : 'Cerrado, falta su PIN')}
+    ${cuadro('Primera vez: advertencia', '', primera, ({ ahora: e }) => !e || e.faltas !== 1 ? 'Registrado' : e.bloqueado ? 'Bloqueado, espera su PIN' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Continúa rindiendo')}
+    ${cuadro('Segunda vez: programa cerrado', 'rojo', segunda, ({ ahora: e }) => !e || e.faltas < 2 ? 'Registrado' : e.anulado ? 'Cerrado con ' + nota10(e.nota) : 'Cerrado, falta su PIN')}
+    ${conReportes.length ? `<p>También hay reportes en: <b>${esc(conReportes.join(', '))}</b>. Entre a esa asignatura para verlos.</p>` : ''}
     <h3>Estudiantes que han empezado (${lista.length})</h3>
     ${lista.map((e, i) => `<div class="fila ${e.bloqueado ? 'mal' : ''}"><span><b>${esc(e.nombre)}</b><br>${e.bloqueado ? '🔒 BLOQUEADO' : e.anulado ? 'ANULADO POR COPIA: ' + nota10(e.nota) : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Rindiendo'} · intentos de copia: ${e.faltas}</span>
       ${e.bloqueado ? `<button class="btn" data-i="${i}">${e.faltas >= 2 ? 'Cerrar examen (1 punto)' : 'Desbloquear'}</button>` : ''}</div>`).join('') || '<p>Nadie ha empezado todavía.</p>'}
@@ -398,7 +411,7 @@ function panelDocente(r, cedDocente, pin) {
   });
   if (reportes.length) document.getElementById('bajar').onclick = () => {
     const celda = s => '"' + String(s).replace(/"/g, '""') + '"';
-    const csv = '\ufeff' + [['Fecha', 'Materia', 'Cédula', 'Estudiante', 'Qué hizo', 'Vez'], ...reportes.map(x => [new Date(x.fecha).toLocaleString('es-EC'), asignatura.nombre, (lista.find(e => e.nombre === x.nombre) || {}).cedula || '', x.nombre, x.que, x.vez])].map(f => f.map(celda).join(';')).join('\r\n');
+    const csv = '\ufeff' + [['Fecha', 'Materia', 'Cédula', 'Estudiante', 'Qué hizo', 'Vez'], ...reportes.map(x => [new Date(x.fecha).toLocaleString('es-EC'), asignatura.nombre, x.cedula, x.nombre, x.que, x.vez])].map(f => f.map(celda).join(';')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'reporte_intentos_de_copia_' + materia + '.csv'; a.click();
   };
