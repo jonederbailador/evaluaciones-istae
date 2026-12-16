@@ -348,22 +348,37 @@ addEventListener('beforeprint', () => bloquear('captura'));
 
 /* ---------- Respuestas y refuerzo (docente) ---------- */
 function vistaRevision(r, cedDocente, pin) {
-  const fallos = {};
-  r.estudiantes.forEach(e => e.preguntas.forEach(p => { if (!p.bien) (fallos[p.id] ||= { texto: p.texto, refuerzo: p.refuerzo, n: 0 }).n++; }));
-  const dificiles = Object.values(fallos).sort((a, b) => b.n - a.n).slice(0, 5);
+  const porPregunta = {};
+  r.estudiantes.forEach(e => e.preguntas.forEach(p => {
+    const q = porPregunta[p.id] ||= { texto: p.texto, correcta: p.correcta, refuerzo: p.refuerzo, total: 0, fallaron: [] };
+    q.total++;
+    if (!p.bien) q.fallaron.push({ nombre: e.nombre, elegida: p.elegida });
+  }));
+  const preguntasCurso = Object.values(porPregunta).sort((a, b) => b.fallaron.length - a.fallaron.length);
   const refuerzo = t => `<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#fff6db"><b>Refuerzo:</b> ${esc(t)}</div>`;
   const ficha = (p, n) => `<fieldset style="border:2px solid ${p.bien ? 'var(--ok)' : 'var(--rojo)'}"><legend>${p.bien ? '✔ Correcta' : '✘ Fallada'} · ${n + 1}. ${esc(p.texto)}</legend>
     <div style="clear:both">${p.bien ? '' : `<div style="color:var(--rojo)">Respondió: ${p.elegida === null ? 'no contestó' : esc(p.elegida)}</div>`}
     <div style="color:var(--ok);font-weight:600">Respuesta correcta: ${esc(p.correcta)}</div>${p.bien ? '' : refuerzo(p.refuerzo)}</div></fieldset>`;
   app.innerHTML = `<div class="barra"><span>Respuestas y refuerzo · ${esc(MODULOS[materia].nombre)}</span><button class="btn" id="atras">Volver al panel</button></div>
     ${r.estudiantes.length ? '' : '<p>Todavía nadie ha entregado en esta asignatura.</p>'}
-    ${dificiles.length ? `<div class="cuadro rojo"><h3>Preguntas más falladas del curso</h3><ul>${dificiles.map(d => `<li><b>${esc(d.texto)}</b> — ${d.n} de ${r.estudiantes.length} no acertaron${refuerzo(d.refuerzo)}</li>`).join('')}</ul></div>` : ''}
+    ${preguntasCurso.length ? '<h3>Preguntas del examen (primero las más falladas)</h3>' : ''}
+    ${preguntasCurso.map((q, n) => `<div class="caja" style="margin-top:10px"><b>${n + 1}. ${esc(q.texto)}</b><br>
+      ${q.fallaron.length ? `<button type="button" class="btn ver-fallos" aria-expanded="false" style="margin-top:8px">Ver quién falló (${q.fallaron.length} de ${q.total})</button>
+      <div hidden><ul>${q.fallaron.map(f => `<li><b>${esc(f.nombre)}</b> — <span style="color:var(--rojo)">${f.elegida === null ? 'no contestó' : 'respondió: ' + esc(f.elegida)}</span></li>`).join('')}</ul>
+      <div style="color:var(--ok);font-weight:600">Respuesta correcta: ${esc(q.correcta)}</div>${refuerzo(q.refuerzo)}</div>`
+      : '<span style="color:var(--ok)">✔ Nadie la falló</span>'}</div>`).join('')}
+    ${r.estudiantes.length ? '<h3>Por estudiante</h3>' : ''}
     ${r.estudiantes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(e => {
       const bien = e.preguntas.filter(p => p.bien).length;
       return `<details class="caja" style="margin-top:10px"><summary style="cursor:pointer"><b>${esc(e.nombre)}</b> · nota ${nota10(e.nota)} · ${bien} correctas, ${e.preguntas.length - bien} falladas${e.anulado ? ' · <b style="color:var(--rojo)">ANULADO POR COPIA</b>' : ''}</summary>
         ${e.preguntas.map((p, n) => ({ p, n })).sort((a, b) => a.p.bien - b.p.bien).map(x => ficha(x.p, x.n)).join('')}</details>`;
     }).join('')}`;
   document.getElementById('atras').onclick = () => abrirPanel(cedDocente, pin);
+  app.querySelectorAll('.ver-fallos').forEach(b => b.onclick = () => {
+    const caja = b.nextElementSibling;
+    caja.hidden = !caja.hidden;
+    b.setAttribute('aria-expanded', !caja.hidden);
+  });
   scrollTo(0, 0);
 }
 
