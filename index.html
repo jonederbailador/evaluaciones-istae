@@ -346,7 +346,37 @@ document.addEventListener('keydown', teclaProhibida);
 document.addEventListener('keyup', e => { if (e.key === 'PrintScreen') bloquear('captura'); });
 addEventListener('beforeprint', () => bloquear('captura'));
 
+/* ---------- Respuestas y refuerzo (docente) ---------- */
+function vistaRevision(r, cedDocente, pin) {
+  const fallos = {};
+  r.estudiantes.forEach(e => e.preguntas.forEach(p => { if (!p.bien) (fallos[p.id] ||= { texto: p.texto, refuerzo: p.refuerzo, n: 0 }).n++; }));
+  const dificiles = Object.values(fallos).sort((a, b) => b.n - a.n).slice(0, 5);
+  const refuerzo = t => `<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#fff6db"><b>Refuerzo:</b> ${esc(t)}</div>`;
+  const ficha = (p, n) => `<fieldset style="border:2px solid ${p.bien ? 'var(--ok)' : 'var(--rojo)'}"><legend>${p.bien ? '✔ Correcta' : '✘ Fallada'} · ${n + 1}. ${esc(p.texto)}</legend>
+    <div style="clear:both">${p.bien ? '' : `<div style="color:var(--rojo)">Respondió: ${p.elegida === null ? 'no contestó' : esc(p.elegida)}</div>`}
+    <div style="color:var(--ok);font-weight:600">Respuesta correcta: ${esc(p.correcta)}</div>${p.bien ? '' : refuerzo(p.refuerzo)}</div></fieldset>`;
+  app.innerHTML = `<div class="barra"><span>Respuestas y refuerzo · ${esc(MODULOS[materia].nombre)}</span><button class="btn" id="atras">Volver al panel</button></div>
+    ${r.estudiantes.length ? '' : '<p>Todavía nadie ha entregado en esta asignatura.</p>'}
+    ${dificiles.length ? `<div class="cuadro rojo"><h3>Preguntas más falladas del curso</h3><ul>${dificiles.map(d => `<li><b>${esc(d.texto)}</b> — ${d.n} de ${r.estudiantes.length} no acertaron${refuerzo(d.refuerzo)}</li>`).join('')}</ul></div>` : ''}
+    ${r.estudiantes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(e => {
+      const bien = e.preguntas.filter(p => p.bien).length;
+      return `<details class="caja" style="margin-top:10px"><summary style="cursor:pointer"><b>${esc(e.nombre)}</b> · nota ${nota10(e.nota)} · ${bien} correctas, ${e.preguntas.length - bien} falladas${e.anulado ? ' · <b style="color:var(--rojo)">ANULADO POR COPIA</b>' : ''}</summary>
+        ${e.preguntas.map((p, n) => ({ p, n })).sort((a, b) => a.p.bien - b.p.bien).map(x => ficha(x.p, x.n)).join('')}</details>`;
+    }).join('')}`;
+  document.getElementById('atras').onclick = () => abrirPanel(cedDocente, pin);
+  scrollTo(0, 0);
+}
+
 /* ---------- Panel del docente ---------- */
+async function abrirPanel(cedDocente, pin) {
+  const pedir = () => llamar({ accion: 'panel', materia, cedula: cedDocente, pin });
+  const r = await pedir();
+  viendoPreguntas = false;
+  panelDocente(r, cedDocente, pin);
+  clearInterval(reloj);
+  reloj = setInterval(async () => { try { panelDocente(await pedir(), cedDocente, pin); } catch (e) {} }, 10000);
+}
+
 function pedirPin(cedDocente) {
   viendoPreguntas = false;
   app.innerHTML = `<div class="caja"><h2>Panel de control</h2><p><b>${esc(MODULOS[materia].nombre)}</b><br>${esc(MODULOS[materia].curso)}</p><form id="f"><label for="pin" style="border:0;padding:0;display:block">PIN del docente
@@ -358,14 +388,8 @@ function pedirPin(cedDocente) {
   document.getElementById('f').onsubmit = async ev => {
     ev.preventDefault();
     const pin = document.getElementById('pin').value.trim();
-    try {
-      const r = await llamar({ accion: 'panel', materia, cedula: cedDocente, pin });
-      panelDocente(r, cedDocente, pin);
-      clearInterval(reloj);
-      reloj = setInterval(async () => {
-        try { panelDocente(await llamar({ accion: 'panel', materia, cedula: cedDocente, pin }), cedDocente, pin); } catch (e) {}
-      }, 10000);
-    } catch (e) { document.getElementById('err').textContent = e.message; }
+    try { await abrirPanel(cedDocente, pin); }
+    catch (e) { document.getElementById('err').textContent = e.message; }
   };
 }
 
@@ -396,7 +420,7 @@ function panelDocente(r, cedDocente, pin) {
   const cuadro = (titulo, clase, alumnos, estado) => `<div class="cuadro ${clase}"><h3>${titulo} (${alumnos.length})</h3>${alumnos.length
     ? `<table><tr><th>N.º</th><th>Cédula</th><th>Nombres</th><th>Estado</th></tr>${alumnos.map((e, n) => `<tr><td>${n + 1}</td><td>${esc(e.cedula)}</td><td>${esc(e.nombre)}</td><td>${estado(e)}</td></tr>`).join('')}</table>`
     : '<p style="margin:0">Ninguno.</p>'}</div>`;
-  app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><span class="acc"><button class="btn sec" id="ver">Ver preguntas</button><button class="btn sec" id="volver">Salir</button></span></div>
+  app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><span class="acc"><button class="btn" id="revision">Respuestas y refuerzo</button><button class="btn sec" id="ver">Ver preguntas</button><button class="btn sec" id="volver">Salir</button></span></div>
     <h2 style="margin-bottom:0">${esc(asignatura.nombre)}</h2><p style="margin-top:4px;color:var(--mu)">${esc(asignatura.curso)}</p>
     ${otras.length ? `<div class="aviso">Hay estudiantes bloqueados en: <b>${esc(otras.join(", "))}</b>. Entre a esa asignatura para desbloquearlos.</div>` : ""}
     ${cuadro('Primera vez: advertencia', '', primera, ({ ahora: e }) => !e || e.faltas !== 1 ? 'Registrado' : e.bloqueado ? 'Bloqueado, espera su PIN' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Continúa rindiendo')}
@@ -412,6 +436,12 @@ function panelDocente(r, cedDocente, pin) {
     ${reportes.length ? '<button class="btn" id="bajar">Descargar reporte</button>' : ''}`;
   document.getElementById('volver').onclick = inicio;
   document.getElementById('ver').onclick = () => vistaDocente(examenDocente, cedDocente);
+  document.getElementById('revision').onclick = async ev => {
+    const boton = ev.target; boton.disabled = true;
+    viendoPreguntas = true; clearInterval(reloj); // que el panel no se redibuje encima
+    try { vistaRevision(await llamar({ accion: 'revision', materia, cedula: cedDocente, pin }), cedDocente, pin); }
+    catch (x) { await abrirPanel(cedDocente, pin).catch(() => {}); const a = document.getElementById('err'); if (a) a.textContent = x.message; }
+  };
   const reiniciar = document.getElementById('reiniciar');
   if (reiniciar) reiniciar.onclick = async () => {
     if (!confirm('¿Borrar el examen, los reportes y la nota de ESTUDIANTE DEMO en esta asignatura?')) return;
