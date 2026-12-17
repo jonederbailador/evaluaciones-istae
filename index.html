@@ -84,7 +84,7 @@ async function llamar(datos) {
 }
 
 function inicio() {
-  clearInterval(reloj);
+  clearInterval(reloj); turno++;
   materia = cedula = nombre = sesion = null;
   app.innerHTML = '<h2>Elija su asignatura</h2><div class="modulos">' + Object.entries(MODULOS).map(([k, m]) =>
     `<button class="mod" data-k="${k}"><b>${esc(m.nombre)}</b><span>${esc(m.curso)}<br>10 preguntas · una sola oportunidad</span></button>`).join('') + '</div>';
@@ -129,7 +129,6 @@ function vistaDocente(r, cedDocente) {
 function bienvenida(r) {
   let cuerpo;
   if (r.rendida) cuerpo = `<p>${r.anulado ? '<b>Su examen se cerró por intentar copiar. Tiene 1 punto por asistencia.</b>' : 'Ya rindió esta evaluación.'}</p><div class="nota">${nota10(r.nota)}</div><p>sobre 10</p>`;
-  else if (!r.activa) cuerpo = '<p>La evaluación todavía no está habilitada. Consulte al docente.</p>';
   else cuerpo = `<ul><li>10 preguntas teóricas, cada una vale 1 punto.</li><li>Tiene ${r.minutos} minutos.</li><li>Solo puede entregar <b>una vez</b>.</li></ul>
     <div class="aviso" role="alert"><h3>⚠ AVISO IMPORTANTE</h3>
     <p>Una vez que empiece <b>NO PUEDE SALIR</b> de esta pantalla hasta entregar. Su examen <b>SE BLOQUEA</b> si:</p>
@@ -137,28 +136,90 @@ function bienvenida(r) {
     <p>La primera vez es una advertencia; la segunda se cierra el examen y queda con <b>1 punto por asistencia</b>. <b>Cada intento se reporta al docente</b> y solo el docente puede desbloquearlo.</p>
     <p>Antes de empezar active «No molestar» para que no le interrumpan llamadas ni mensajes. Su nombre y cédula aparecen sobre las preguntas.</p></div>
     <label><input type="checkbox" id="acepto"><span>He leído el aviso y lo acepto</span></label>
-    ${r.iniciada ? '<p><b>Tiene una evaluación empezada: continuará con el tiempo que le queda.</b></p>' : ''}
+    <p><b>${r.enCurso ? 'La prueba ya está en curso: entrará con el tiempo que queda.' : 'Cuando esté listo, espere: las preguntas aparecerán a todos cuando el docente inicie la prueba.'}</b></p>
     ${r.pideClave ? '<label for="cl" style="border:0;padding:0;display:block">Clave que dicta el docente<input type="password" id="cl" autocomplete="off"></label>' : ''}`;
-  const puede = !r.rendida && r.activa;
+  const puede = !r.rendida;
   app.innerHTML = `<div class="caja"><p>Bienvenido/a</p><h2>${esc(nombre)}</h2><p>${esc(MODULOS[materia].nombre)}</p>${cuerpo}
     <p class="error" id="err" role="alert"></p>
-    <div class="acc">${puede ? `<button class="btn" id="go">${r.iniciada ? 'Continuar' : 'Empezar'}</button>` : ''}<button class="btn sec" id="volver">Salir</button></div></div>`;
+    <div class="acc">${puede ? `<button class="btn" id="go">${r.enCurso ? (r.iniciada ? 'Continuar' : 'Empezar') : 'Estoy listo'}</button>` : ''}<button class="btn sec" id="volver">Salir</button></div></div>`;
   document.getElementById('volver').onclick = inicio;
   if (puede) document.getElementById('go').onclick = async ev => {
     const boton = ev.target;
     if (!document.getElementById('acepto').checked) { document.getElementById('err').textContent = 'Marque que leyó y acepta el aviso.'; return; }
     boton.disabled = true;
     const cl = document.getElementById('cl');
-    try {
-      const d = await llamar({ accion: 'iniciar', materia, cedula, clave: cl ? cl.value : '' });
-      sesion = d.sesion; preguntas = d.preguntas; fin = Date.now() + d.segundos * 1000;
-      let local = {};
-      try { local = JSON.parse(localStorage.getItem(clave())) || {}; } catch (e) {}
-      respuestas = Object.assign({}, d.respuestas, local);
-      examen();
-      reanudarBloqueo(d);
-    } catch (e) { document.getElementById('err').textContent = e.message; boton.disabled = false; }
+    esperarInicio(cl ? cl.value : '');
   };
+}
+
+/* ---------- Sala de espera ---------- */
+let turno = 0;
+function esperarInicio(claveDia) {
+  const mio = ++turno;
+  app.innerHTML = `<div class="caja" style="text-align:center"><h2>${esc(nombre)}</h2><p>${esc(MODULOS[materia].nombre)}</p>
+    <p style="font-size:44px;margin:8px 0">⏳</p><h3>Está conectado. Espere a que el docente inicie la prueba.</h3>
+    <p>No cierre esta pantalla. Las preguntas aparecerán solas.</p><p class="error" id="err" role="alert"></p>
+    <button class="btn sec" id="volver">Salir</button></div>`;
+  document.getElementById('volver').onclick = inicio;
+  const paso = async () => {
+    if (mio !== turno) return;
+    const aviso = () => document.getElementById('err');
+    try {
+      const s = await llamar({ accion: 'sala', materia, cedula });
+      if (mio !== turno) return;
+      if (s.enCurso && !document.hidden) { await abrirExamen(claveDia, mio); return; }
+      aviso().textContent = '';
+    } catch (e) {
+      if (mio !== turno) return;
+      if (/Clave|Ya rindió/.test(e.message)) { aviso().textContent = e.message; return; }
+      aviso().textContent = 'Reintentando…';
+    }
+    setTimeout(paso, 3000 + Math.random() * 2000);
+  };
+  paso();
+}
+
+async function abrirExamen(claveDia, mio) {
+  const d = await llamar({ accion: 'iniciar', materia, cedula, clave: claveDia });
+  if (mio !== turno) return;
+  sesion = d.sesion; preguntas = d.preguntas; fin = Date.now() + d.segundos * 1000;
+  let local = {};
+  try { local = JSON.parse(localStorage.getItem(clave())) || {}; } catch (e) {}
+  respuestas = Object.assign({}, d.respuestas, local);
+  examen();
+  reanudarBloqueo(d);
+  latido(mio);
+}
+
+// Mientras rinde: guarda las respuestas y se entera si el docente finalizó.
+function latido(mio) {
+  let guardado = JSON.stringify(respuestas);
+  const paso = async () => {
+    if (mio !== turno || !enExamen) return;
+    try {
+      if (!bloqueado) {
+        const actual = JSON.stringify(respuestas);
+        if (actual !== guardado) { await llamar({ accion: 'guardar', materia, cedula, sesion, respuestas }); guardado = actual; }
+      }
+      const s = await llamar({ accion: 'sala', materia, cedula });
+      if (mio !== turno || !enExamen) return;
+      if (!s.enCurso && !bloqueado) { await entregar(); if (!enExamen) return; }
+    } catch (e) {}
+    setTimeout(paso, 6000 + Math.random() * 2000);
+  };
+  setTimeout(paso, 3000);
+}
+
+function pruebaFinalizada(nota) {
+  if (!enExamen) return;
+  guardarMarca(null);
+  try { localStorage.removeItem(clave()); } catch (e) {}
+  clearInterval(reloj);
+  vigilar(false);
+  app.innerHTML = `<div class="caja" style="text-align:center"><h2>La prueba finalizó</h2><p>${esc(nombre)} · ${esc(MODULOS[materia].nombre)}</p>
+    <div class="nota">${nota10(nota)}</div><p>sobre 10</p><button class="btn" id="volver">Salir</button></div>`;
+  document.getElementById('volver').onclick = inicio;
+  scrollTo(0, 0);
 }
 
 function examen() {
@@ -260,7 +321,7 @@ function pantallaBloqueo() {
       const marca = leerMarca();
       if (marca && !marca.enviado) throw new Error('No hay conexión. Intente de nuevo.');
       const r = await llamar({ accion: 'pin', materia, cedula, sesion, pin: campo.value.trim() });
-      if (r.cerrado) examenAnulado(r.nota);
+      if (r.cerrado) (r.anulado === false ? pruebaFinalizada : examenAnulado)(r.nota);
       else if (!r.bloqueado) desbloqueado(r.segundos);
     } catch (e) { const a = document.getElementById('errPin'); if (a) a.textContent = e.message; }
   };
@@ -303,7 +364,7 @@ async function revisar() {
       if (r.faltas !== faltas) { faltas = r.faltas; if (bloqueado) pantallaBloqueo(); }
     } else {
       const r = await llamar({ accion: 'estado', materia, cedula, sesion });
-      if (r.cerrado) examenAnulado(r.nota);
+      if (r.cerrado) (r.anulado === false ? pruebaFinalizada : examenAnulado)(r.nota);
       else if (!r.bloqueado && bloqueado) desbloqueado(r.segundos);
     }
   } catch (e) {}
@@ -389,7 +450,7 @@ async function abrirPanel(cedDocente, pin) {
   viendoPreguntas = false;
   panelDocente(r, cedDocente, pin);
   clearInterval(reloj);
-  reloj = setInterval(async () => { try { panelDocente(await pedir(), cedDocente, pin); } catch (e) {} }, 10000);
+  reloj = setInterval(async () => { try { panelDocente(await pedir(), cedDocente, pin); } catch (e) {} }, 5000);
 }
 
 function pedirPin(cedDocente) {
@@ -437,6 +498,11 @@ function panelDocente(r, cedDocente, pin) {
     : '<p style="margin:0">Ninguno.</p>'}</div>`;
   app.innerHTML = `<div class="barra"><span>Panel de control · se actualiza solo</span><span class="acc"><button class="btn" id="revision">Respuestas y refuerzo</button><button class="btn sec" id="ver">Ver preguntas</button><button class="btn sec" id="volver">Salir</button></span></div>
     <h2 style="margin-bottom:0">${esc(asignatura.nombre)}</h2><p style="margin-top:4px;color:var(--mu)">${esc(asignatura.curso)}</p>
+    <div class="caja" style="border-top:6px solid var(--azul2)"><h3 style="margin-top:0">${r.prueba.enCurso ? '🟢 Prueba en curso · quedan ' + Math.floor(r.prueba.restante / 60) + ':' + String(r.prueba.restante % 60).padStart(2, '0') : r.prueba.finalizada ? '🔴 Prueba finalizada' : '🟡 Esperando para iniciar'}</h3>
+    <div class="acc"><button class="btn" id="comenzar" style="background:var(--ok)" ${r.prueba.enCurso ? 'disabled' : ''}>▶ Iniciar prueba</button>
+    <button class="btn" id="finalizar" style="background:var(--rojo)" ${r.prueba.enCurso ? '' : 'disabled'}>■ Finalizar prueba</button></div>
+    <p style="margin-bottom:4px"><b>Conectados ahora: ${r.prueba.conectados.length}</b> (la lista del curso tiene ${r.prueba.total})</p>
+    <p style="margin:0">${r.prueba.conectados.map(c => esc(c.nombre)).join(' · ') || 'Nadie todavía.'}</p></div>
     ${otras.length ? `<div class="aviso">Hay estudiantes bloqueados en: <b>${esc(otras.join(", "))}</b>. Entre a esa asignatura para desbloquearlos.</div>` : ""}
     ${cuadro('Primera vez: advertencia', '', primera, ({ ahora: e }) => !e || e.faltas !== 1 ? 'Registrado' : e.bloqueado ? 'Bloqueado, espera su PIN' : e.entregado ? 'Entregó: ' + nota10(e.nota) : 'Continúa rindiendo')}
     ${cuadro('Segunda vez: programa cerrado', 'rojo', segunda, ({ ahora: e }) => !e || e.faltas < 2 ? 'Registrado' : e.anulado ? 'Cerrado con ' + nota10(e.nota) : 'Cerrado, falta su PIN')}
@@ -457,6 +523,14 @@ function panelDocente(r, cedDocente, pin) {
     try { vistaRevision(await llamar({ accion: 'revision', materia, cedula: cedDocente, pin }), cedDocente, pin); }
     catch (x) { await abrirPanel(cedDocente, pin).catch(() => {}); const a = document.getElementById('err'); if (a) a.textContent = x.message; }
   };
+  const orden = (accion, pregunta) => async ev => {
+    if (!confirm(pregunta)) return;
+    const boton = ev.target; boton.disabled = true;
+    try { panelDocente(await llamar({ accion, materia, cedula: cedDocente, pin }), cedDocente, pin); }
+    catch (x) { document.getElementById('err').textContent = x.message; boton.disabled = false; }
+  };
+  document.getElementById('comenzar').onclick = orden('comenzar', '¿Iniciar la prueba ahora? Conectados: ' + r.prueba.conectados.length + ' de ' + r.prueba.total + '.');
+  document.getElementById('finalizar').onclick = orden('finalizar', '¿Finalizar la prueba para todos? Se entregará lo que hayan respondido.');
   const reiniciar = document.getElementById('reiniciar');
   if (reiniciar) reiniciar.onclick = async () => {
     if (!confirm('¿Borrar el examen, los reportes y la nota de ESTUDIANTE DEMO en esta asignatura?')) return;
