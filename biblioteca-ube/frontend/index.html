@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biblioteca U.B.E.</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header><div class="nav">
+  <a class="logo" href="#"><svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><path d="M22 2 40 8v14c0 10-8 17-18 20C12 39 4 32 4 22V8z" fill="#fff"/><path d="M12 14h8c1.2 0 2 .6 2 1.6V31c-.6-.8-1.4-1-2.4-1H12zM32 14h-8c-1.2 0-2 .6-2 1.6V31c.6-.8 1.4-1 2.4-1H32z" fill="#0f2a44"/></svg>
+  <span><b>U.B.E.</b><small>BIBLIOTECA UNIVERSITARIA</small></span></a>
+  <nav>
+    <a data-v="catalogo" class="on" href="#">Catálogo</a><a data-v="reservas" href="#">Mis reservas</a><a data-v="bases" href="#">Bases de datos</a>
+    <a data-v="horarios" href="#">Horarios</a><a data-v="ayuda" href="#">Ayuda</a><a data-v="panel" id="navPanel" class="hidden" href="#">Panel bibliotecario</a>
+  </nav>
+  <div class="user"><span id="rc">0 reservas</span><button class="btn-login" id="bLogin">Ingresar</button><button class="av hidden" id="av" aria-label="Cerrar sesión"></button></div>
+</div></header>
+
+<section id="v-catalogo" class="view">
+  <div class="hero"><h1>¿Qué quieres leer hoy?</h1><p>Busca por título, autor, materia o ISBN en el catálogo de la Universidad U.B.E.</p>
+    <form class="search" id="f" role="search"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#52647a" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+    <input id="q" type="search" placeholder="Buscar libros, autores, materias…" aria-label="Buscar en el catálogo" autocomplete="off"><button>Buscar</button></form>
+    <div class="chips" id="chips"></div></div>
+  <main><div class="bar"><div><h2 id="ttl">Libros destacados</h2><span id="cnt"></span></div>
+    <select id="sort" aria-label="Ordenar"><option value="t">Ordenar: Título A–Z</option><option value="d">Disponibles primero</option><option value="y">Más recientes</option></select></div>
+    <div class="grid" id="grid"></div></main>
+</section>
+
+<section id="v-reservas" class="view hidden"><main><h2 class="h2" style="margin-bottom:18px">Mis reservas</h2>
+  <div class="panel tbl"><table><thead><tr><th>Libro</th><th>Fecha de retiro</th><th>Sede</th><th>Estado</th><th></th></tr></thead><tbody id="tbRes"></tbody></table></div></main></section>
+
+<section id="v-bases" class="view hidden"><main><h2 class="h2" style="margin-bottom:18px">Bases de datos académicas</h2>
+  <div class="cards3">
+    <div class="panel"><h3>SciELO</h3><p style="color:var(--muted);margin-bottom:10px">Revistas científicas de acceso abierto.</p><a href="https://scielo.org" target="_blank" rel="noopener">Abrir →</a></div>
+    <div class="panel"><h3>Redalyc</h3><p style="color:var(--muted);margin-bottom:10px">Producción científica de Iberoamérica.</p><a href="https://www.redalyc.org" target="_blank" rel="noopener">Abrir →</a></div>
+    <div class="panel"><h3>Google Académico</h3><p style="color:var(--muted);margin-bottom:10px">Artículos, tesis y libros.</p><a href="https://scholar.google.com" target="_blank" rel="noopener">Abrir →</a></div>
+  </div></main></section>
+
+<section id="v-horarios" class="view hidden"><main><h2 class="h2" style="margin-bottom:18px">Horarios de atención</h2>
+  <div class="panel tbl"><table><thead><tr><th>Día</th><th>Horario</th></tr></thead><tbody>
+  <tr><td>Lunes a viernes</td><td>07:00 – 21:00</td></tr><tr><td>Sábados</td><td>08:00 – 13:00</td></tr><tr><td>Domingos y feriados</td><td>Cerrado</td></tr></tbody></table></div></main></section>
+
+<section id="v-ayuda" class="view hidden"><main><h2 class="h2" style="margin-bottom:18px">Ayuda</h2><div class="panel">
+  <details open><summary>¿Cómo reservo un libro?</summary><p>Inicia sesión, busca el libro y pulsa «Reservar». Elige fecha y sede de retiro.</p></details>
+  <details><summary>¿Cuántas reservas puedo tener?</summary><p>Hasta 3 reservas activas (incluye préstamos y lista de espera).</p></details>
+  <details><summary>¿Qué es la lista de espera?</summary><p>Si el libro está prestado, te anotas y se te reserva automáticamente cuando se devuelva.</p></details>
+  <details><summary>¿Cómo cancelo?</summary><p>En «Mis reservas» pulsa «Cancelar» junto al libro.</p></details></div></main></section>
+
+<section id="v-panel" class="view hidden"><main><h2 class="h2" style="margin-bottom:18px">Panel del bibliotecario</h2>
+  <div class="stats" id="stats"></div>
+  <div class="panel"><h3>Registrar libro</h3><form class="form" id="fLibro">
+    <input name="titulo" placeholder="Título" required class="full"><input name="autor" placeholder="Autor" required><input name="materia" placeholder="Materia" required>
+    <input name="isbn" placeholder="ISBN" required pattern="[0-9Xx\-]{10,17}" title="ISBN de 10 a 13 dígitos"><input name="anio" type="number" placeholder="Año" min="1000" max="2100" required>
+    <input name="editorial" placeholder="Editorial" required><input name="stock" type="number" placeholder="Stock disponible" min="0" required><button class="ok" style="border:0;border-radius:10px;padding:12px;font-weight:700;cursor:pointer">Guardar libro</button></form></div>
+  <div class="panel"><h3>Reservas y préstamos</h3><div class="tbl"><table><thead><tr><th>Usuario</th><th>Libro</th><th>Fecha</th><th>Estado</th><th></th></tr></thead><tbody id="tbPre"></tbody></table></div></div></main></section>
+
+<footer>Biblioteca U.B.E. · Lunes a viernes 07:00–21:00 · Sábados 08:00–13:00 · biblioteca@ube.edu.ec</footer>
+
+<div class="modal" id="m"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="mh"><h3 id="mh">Reservar libro</h3><p id="mt"></p>
+  <label for="pd">Fecha de retiro</label><input type="date" id="pd"><label for="ps">Sede de retiro</label>
+  <select id="ps"><option>Biblioteca central</option><option>Sala de lectura – Facultades</option></select>
+  <div class="acts"><button class="cancel" id="cx">Cancelar</button><button class="ok" id="cf">Confirmar reserva</button></div></div></div>
+
+<div class="modal" id="ml"><form class="dlg" id="fLogin" role="dialog" aria-modal="true" aria-labelledby="lh"><h3 id="lh">Iniciar sesión</h3><p>Demo: alumno@ube.edu.ec / 1234 · biblio@ube.edu.ec / 1234</p>
+  <label for="correo">Correo</label><input id="correo" type="email" required autocomplete="username"><label for="clave">Clave</label><input id="clave" type="password" required autocomplete="current-password">
+  <div class="err" id="lerr" role="alert"></div>
+  <div class="acts"><button type="button" class="cancel" id="lx">Cancelar</button><button class="ok">Ingresar</button></div></form></div>
+
+<div class="toast" id="ts" role="status"></div>
+<script src="js/api.js"></script><script src="js/app.js"></script>
+</body></html>
